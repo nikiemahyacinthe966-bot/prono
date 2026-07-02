@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PronoStade — Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<style>
+  :root{
+    --pitch:#0B3D2E; --pitch-dark:#082B21; --chalk:#F4F4F0; --chalk-dim:#B9C7BE;
+    --floodlight:#F2C14E; --live:#E4572E; --line: rgba(244,244,240,0.14);
+  }
+  *{box-sizing:border-box;}
+  body{ margin:0; background:var(--pitch-dark); color:var(--chalk); font-family:'Inter',sans-serif; min-height:100vh; }
+  header{ padding:20px; text-align:center; border-bottom:1px solid var(--line); }
+  header h1{ font-family:'Oswald'; text-transform:uppercase; letter-spacing:1px; margin:0; font-size:22px; }
+  header h1 span{ color:var(--floodlight); }
+
+  #gate{ max-width:320px; margin:80px auto; padding:0 20px; text-align:center; }
+  #gate input{
+    width:100%; padding:12px; border-radius:8px; border:1px solid var(--line);
+    background:rgba(244,244,240,0.05); color:var(--chalk); font-size:14px; margin-bottom:10px;
+  }
+  #gate button{
+    width:100%; padding:12px; border-radius:8px; border:none; background:var(--floodlight);
+    color:var(--pitch-dark); font-weight:700; font-family:'Oswald'; text-transform:uppercase; cursor:pointer;
+  }
+  #gateError{ color:var(--live); font-size:12px; min-height:16px; margin-bottom:6px; }
+
+  main{ max-width:700px; margin:0 auto; padding:20px; display:none; }
+  .section-title{
+    font-family:'Oswald'; text-transform:uppercase; letter-spacing:.5px; font-size:14px;
+    color:var(--floodlight); margin:24px 0 10px;
+  }
+  .req-card{
+    border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:10px;
+    background:rgba(244,244,240,0.03);
+  }
+  .req-top{ display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .req-email{ font-weight:600; font-size:14px; }
+  .req-amount{ font-family:'Space Mono'; color:var(--floodlight); font-weight:700; }
+  .req-meta{ font-size:11px; color:var(--chalk-dim); margin-bottom:10px; }
+  .req-actions{ display:flex; gap:8px; }
+  .btn{ flex:1; padding:9px; border-radius:8px; border:none; font-weight:600; font-size:12px; cursor:pointer; font-family:'Inter'; }
+  .btn.validate{ background:#3FA65A; color:#fff; }
+  .btn.reject{ background:none; border:1px solid var(--line); color:var(--chalk-dim); }
+  .empty{ text-align:center; color:var(--chalk-dim); font-size:13px; padding:30px; }
+  .badge{ font-size:10px; padding:2px 8px; border-radius:999px; background:rgba(244,244,240,0.08); color:var(--chalk-dim); }
+  .badge.pending{ background:rgba(242,193,78,0.18); color:var(--floodlight); }
+  .refresh-btn{ background:none; border:1px solid var(--line); color:var(--chalk-dim); padding:6px 14px; border-radius:8px; font-size:12px; cursor:pointer; float:right; }
+</style>
+</head>
+<body>
+
+<header><h1>Prono<span>Stade</span> — Admin</h1></header>
+
+<div id="gate">
+  <p style="color:var(--chalk-dim); font-size:13px;">Mot de passe admin</p>
+  <input type="password" id="gatePassword" placeholder="Mot de passe">
+  <div id="gateError"></div>
+  <button id="gateSubmit">Entrer</button>
+</div>
+
+<main id="mainPanel">
+  <button class="refresh-btn" id="refreshBtn">↻ Actualiser</button>
+  <div class="section-title">Paiements en attente</div>
+  <div id="pendingList" class="empty">Chargement…</div>
+
+  <div class="section-title">Historique traité</div>
+  <div id="historyList" class="empty">Chargement…</div>
+</main>
+
+<script>
+// ⚠️ Change ce mot de passe avant de déployer publiquement.
+const ADMIN_PASSWORD = "gamehub2026";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA_PIDpUethgJieFSsghdQxEofXSaURfSM",
+  authDomain: "pronobase.firebaseapp.com",
+  databaseURL: "https://pronobase-default-rtdb.firebaseio.com",
+  projectId: "pronobase",
+  storageBucket: "pronobase.firebasestorage.app",
+  messagingSenderId: "412419668278",
+  appId: "1:412419668278:web:7f979e491f970fc9511b97"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+document.getElementById("gateSubmit").onclick = () => {
+  const val = document.getElementById("gatePassword").value;
+  if(val === ADMIN_PASSWORD){
+    document.getElementById("gate").style.display = "none";
+    document.getElementById("mainPanel").style.display = "block";
+    loadRequests();
+  } else {
+    document.getElementById("gateError").textContent = "Mot de passe incorrect.";
+  }
+};
+
+function fmtDate(ts){
+  return new Date(ts).toLocaleString("fr-FR", { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+}
+
+async function loadRequests(){
+  const pendingEl = document.getElementById("pendingList");
+  const historyEl = document.getElementById("historyList");
+  pendingEl.textContent = "Chargement…";
+  historyEl.textContent = "Chargement…";
+
+  const snap = await db.ref("paymentRequests").once("value");
+  const all = snap.val() || {};
+  const entries = Object.entries(all).sort((a,b) => (b[1].createdAt||0) - (a[1].createdAt||0));
+
+  const pending = entries.filter(([id, r]) => r.status === "pending");
+  const done = entries.filter(([id, r]) => r.status !== "pending");
+
+  pendingEl.innerHTML = pending.length ? "" : `<div class="empty">Aucun paiement en attente.</div>`;
+  pending.forEach(([id, r]) => {
+    const card = document.createElement("div");
+    card.className = "req-card";
+    card.innerHTML = `
+      <div class="req-top">
+        <span class="req-email">${r.email || "?"}</span>
+        <span class="req-amount">${r.amount || 1500} FCFA</span>
+      </div>
+      <div class="req-meta">Réf. ${id} · ${r.createdAt ? fmtDate(r.createdAt) : ""} <span class="badge pending">en attente</span></div>
+      <div class="req-actions">
+        <button class="btn validate" data-id="${id}" data-uid="${r.uid}">Valider</button>
+        <button class="btn reject" data-id="${id}">Rejeter</button>
+      </div>
+    `;
+    card.querySelector(".validate").onclick = () => validateRequest(id, r.uid);
+    card.querySelector(".reject").onclick = () => rejectRequest(id);
+    pendingEl.appendChild(card);
+  });
+
+  historyEl.innerHTML = done.length ? "" : `<div class="empty">Aucun historique.</div>`;
+  done.slice(0, 20).forEach(([id, r]) => {
+    const card = document.createElement("div");
+    card.className = "req-card";
+    card.innerHTML = `
+      <div class="req-top">
+        <span class="req-email">${r.email || "?"}</span>
+        <span class="badge">${r.status === "validated" ? "✅ validé" : "❌ rejeté"}</span>
+      </div>
+      <div class="req-meta">Réf. ${id} · ${r.createdAt ? fmtDate(r.createdAt) : ""}</div>
+    `;
+    historyEl.appendChild(card);
+  });
+}
+
+async function validateRequest(id, uid){
+  if(!uid) return alert("UID manquant pour cette demande.");
+  await db.ref("paymentRequests/" + id + "/status").set("validated");
+  await db.ref("users/" + uid + "/isPremium").set(true);
+  await db.ref("users/" + uid + "/premiumSince").set(Date.now());
+  loadRequests();
+}
+async function rejectRequest(id){
+  await db.ref("paymentRequests/" + id + "/status").set("rejected");
+  loadRequests();
+}
+
+document.getElementById("refreshBtn").onclick = loadRequests;
+</script>
+</body>
+</html>

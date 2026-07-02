@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PronoStade — Scores en direct & pronostics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
+<style>
+  :root{
+    --pitch:#0B3D2E;
+    --pitch-dark:#082B21;
+    --chalk:#F4F4F0;
+    --chalk-dim:#B9C7BE;
+    --floodlight:#F2C14E;
+    --live:#E4572E;
+    --line: rgba(244,244,240,0.14);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:
+      radial-gradient(ellipse at top, rgba(242,193,78,0.06), transparent 60%),
+      repeating-linear-gradient(0deg, var(--pitch) 0px, var(--pitch) 38px, var(--pitch-dark) 38px, var(--pitch-dark) 76px);
+    color:var(--chalk);
+    font-family:'Inter', sans-serif;
+    min-height:100vh;
+  }
+  header{
+    padding:20px 20px 14px;
+    text-align:center;
+    border-bottom:1px solid var(--line);
+    background:rgba(8,43,33,0.55);
+    backdrop-filter:blur(6px);
+    position:sticky; top:0; z-index:20;
+  }
+  header h1{
+    font-family:'Oswald',sans-serif;
+    font-weight:700;
+    letter-spacing:1px;
+    font-size:26px;
+    margin:0 0 4px;
+    text-transform:uppercase;
+  }
+  header h1 span{color:var(--floodlight);}
+  header p{margin:0 0 10px; color:var(--chalk-dim); font-size:12px;}
+
+  .userbar{
+    display:flex; align-items:center; justify-content:center; gap:10px;
+    flex-wrap:wrap; font-size:12px;
+  }
+  .pill-plan{
+    padding:4px 10px; border-radius:999px; font-weight:600; letter-spacing:.3px;
+    background:rgba(244,244,240,0.08); color:var(--chalk-dim);
+  }
+  .pill-plan.premium{ background:rgba(242,193,78,0.18); color:var(--floodlight); }
+  .link-btn{
+    background:none; border:1px solid var(--line); color:var(--chalk-dim);
+    padding:4px 12px; border-radius:999px; font-size:12px; cursor:pointer; font-family:'Inter';
+  }
+  .link-btn:hover{ color:var(--chalk); border-color:var(--chalk-dim); }
+  .link-btn.gold{ background:var(--floodlight); color:var(--pitch-dark); border-color:var(--floodlight); font-weight:600; }
+
+  .tabs{
+    display:flex; gap:8px; overflow-x:auto; padding:14px 16px 4px;
+    scrollbar-width:none;
+  }
+  .tabs::-webkit-scrollbar{display:none;}
+  .tab{
+    flex:0 0 auto;
+    padding:8px 16px;
+    border:1px solid var(--line);
+    border-radius:999px;
+    font-family:'Oswald',sans-serif;
+    font-size:13px;
+    letter-spacing:.5px;
+    text-transform:uppercase;
+    cursor:pointer;
+    background:rgba(244,244,240,0.03);
+    color:var(--chalk-dim);
+    transition:.15s;
+    white-space:nowrap;
+  }
+  .tab:hover{border-color:var(--floodlight);}
+  .tab.active{background:var(--floodlight); color:var(--pitch-dark); border-color:var(--floodlight);}
+
+  main{max-width:820px; margin:0 auto; padding:8px 16px 80px;}
+
+  .toolbar{display:flex; justify-content:space-between; align-items:center; margin:14px 2px 10px;}
+  .toolbar .refresh{
+    background:none; border:1px solid var(--line); color:var(--chalk-dim);
+    padding:6px 12px; border-radius:8px; font-size:12px; cursor:pointer; font-family:'Inter';
+  }
+  .toolbar .refresh:hover{color:var(--chalk); border-color:var(--chalk-dim);}
+  .status-note{font-size:11px; color:var(--chalk-dim); margin:0 2px 14px; line-height:1.5;}
+
+  .match-card{
+    border:1px solid var(--line);
+    border-radius:14px;
+    background:linear-gradient(180deg, rgba(244,244,240,0.05), rgba(244,244,240,0.015));
+    padding:16px 16px 12px;
+    margin-bottom:14px;
+    position:relative;
+    overflow:hidden;
+  }
+  .match-meta{display:flex; justify-content:space-between; align-items:center; font-size:11px; color:var(--chalk-dim); margin-bottom:10px;}
+  .live-pill{
+    display:inline-flex; align-items:center; gap:5px;
+    background:rgba(228,87,46,0.15); color:var(--live);
+    padding:2px 9px; border-radius:999px; font-weight:600; letter-spacing:.5px;
+  }
+  .live-pill::before{content:''; width:6px; height:6px; border-radius:50%; background:var(--live); animation:pulse 1.2s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.3;}}
+
+  .teams-row{display:flex; align-items:center; justify-content:space-between; gap:10px;}
+  .team{display:flex; flex-direction:column; align-items:center; gap:6px; flex:1; min-width:0;}
+  .crest{
+    width:38px; height:38px; border-radius:50%;
+    background:rgba(242,193,78,0.12); border:1px solid var(--line);
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Oswald'; font-weight:600; font-size:13px; color:var(--floodlight);
+  }
+  .team-name{font-size:12px; text-align:center; line-height:1.25; color:var(--chalk);}
+
+  .score{
+    font-family:'Space Mono', monospace;
+    font-weight:700;
+    font-size:26px;
+    letter-spacing:2px;
+    min-width:78px;
+    text-align:center;
+    color:var(--chalk);
+  }
+  .score .sep{color:var(--chalk-dim); font-weight:400; margin:0 2px;}
+  .score.scheduled{font-size:14px; color:var(--chalk-dim); font-family:'Inter'; letter-spacing:0;}
+
+  .divider{ border:none; border-top:1px dashed var(--line); margin:14px 0 10px; }
+
+  .prono-line{
+    display:flex; align-items:center; justify-content:space-between;
+    font-size:13px; color:var(--chalk-dim);
+    cursor:pointer;
+  }
+  .prono-line .label{color:var(--floodlight); font-weight:600; font-family:'Oswald'; letter-spacing:.5px; text-transform:uppercase; font-size:11px;}
+  .prono-line .val{font-family:'Space Mono'; color:var(--chalk); font-weight:700;}
+  .chev{transition:.2s; opacity:.6;}
+  .prono-line.open .chev{transform:rotate(180deg);}
+
+  .prono-detail{ max-height:0; overflow:hidden; transition:max-height .25s ease; font-size:12px; color:var(--chalk-dim); }
+  .prono-detail.open{max-height:220px; margin-top:10px;}
+  .prob-row{display:flex; justify-content:space-between; margin-bottom:6px;}
+  .prob-bar{height:5px; border-radius:3px; background:rgba(244,244,240,0.1); overflow:hidden; margin-top:3px;}
+  .prob-fill{height:100%; background:var(--floodlight);}
+  .odds-src{margin-top:8px; font-style:italic; opacity:.7;}
+
+  .events{margin-top:10px; font-size:11px; color:var(--chalk-dim); display:flex; flex-wrap:wrap; gap:6px 14px;}
+  .events span{display:flex; align-items:center; gap:4px;}
+
+  .empty{text-align:center; padding:50px 20px; color:var(--chalk-dim); font-size:13px;}
+  .loading{text-align:center; padding:40px; color:var(--chalk-dim); font-size:13px;}
+
+  footer{text-align:center; padding:20px; font-size:11px; color:var(--chalk-dim); border-top:1px solid var(--line);}
+
+  /* ---------- Modals ---------- */
+  .overlay{
+    position:fixed; inset:0; background:rgba(3,15,11,0.72);
+    display:none; align-items:center; justify-content:center; z-index:100; padding:20px;
+  }
+  .overlay.open{ display:flex; }
+  .modal{
+    background:var(--pitch-dark); border:1px solid var(--line); border-radius:16px;
+    padding:24px 22px; width:100%; max-width:360px;
+  }
+  .modal h2{ font-family:'Oswald'; text-transform:uppercase; letter-spacing:.5px; font-size:18px; margin:0 0 4px; }
+  .modal p.sub{ color:var(--chalk-dim); font-size:12px; margin:0 0 18px; }
+  .modal-tabs{ display:flex; gap:6px; margin-bottom:16px; }
+  .modal-tab{
+    flex:1; text-align:center; padding:7px; border-radius:8px; font-size:12px; cursor:pointer;
+    border:1px solid var(--line); color:var(--chalk-dim);
+  }
+  .modal-tab.active{ background:var(--floodlight); color:var(--pitch-dark); border-color:var(--floodlight); font-weight:600; }
+  .modal input{
+    width:100%; padding:10px 12px; margin-bottom:10px; border-radius:8px;
+    border:1px solid var(--line); background:rgba(244,244,240,0.04); color:var(--chalk); font-size:14px;
+  }
+  .modal input:focus{ outline:none; border-color:var(--floodlight); }
+  .modal-btn{
+    width:100%; padding:11px; border-radius:8px; border:none; background:var(--floodlight);
+    color:var(--pitch-dark); font-weight:700; font-family:'Oswald'; letter-spacing:.5px;
+    text-transform:uppercase; font-size:13px; cursor:pointer; margin-top:4px;
+  }
+  .modal-btn.secondary{ background:none; border:1px solid var(--line); color:var(--chalk); margin-top:8px; }
+  .modal-error{ color:var(--live); font-size:12px; margin:-4px 0 10px; min-height:14px; }
+  .modal-close{ float:right; background:none; border:none; color:var(--chalk-dim); font-size:18px; cursor:pointer; }
+
+  .premium-steps{ font-size:13px; line-height:1.6; color:var(--chalk-dim); margin-bottom:16px; }
+  .premium-steps b{ color:var(--floodlight); }
+  .premium-price{
+    font-family:'Space Mono'; font-size:26px; font-weight:700; text-align:center;
+    color:var(--floodlight); margin:10px 0 16px;
+  }
+  .premium-price span{ font-size:13px; color:var(--chalk-dim); font-family:'Inter'; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Prono<span>Stade</span></h1>
+  <p>Scores en direct, cotes & pronostics calculés — pour le fun, pas pour l'argent réel</p>
+  <div class="userbar" id="userbar"></div>
+</header>
+
+<div class="tabs" id="tabs"></div>
+
+<main>
+  <div class="toolbar">
+    <span class="status-note" id="statusNote">Chargement des compétitions…</span>
+    <button class="refresh" id="refreshBtn">↻ Actualiser</button>
+  </div>
+  <div id="content" class="loading">Chargement des matchs…</div>
+</main>
+
+<footer>
+  Données : football-data.org &amp; The-Odds-API. Corners / hors-jeu non disponibles sur les plans gratuits utilisés.
+</footer>
+
+<!-- ===== Modal Auth ===== -->
+<div class="overlay" id="authOverlay">
+  <div class="modal">
+    <button class="modal-close" id="authClose">✕</button>
+    <h2>Accès PronoStade</h2>
+    <p class="sub">Connecte-toi pour voir les pronostics (10 gratuits/jour).</p>
+    <div class="modal-tabs">
+      <div class="modal-tab active" id="tabLogin">Connexion</div>
+      <div class="modal-tab" id="tabSignup">Inscription</div>
+    </div>
+    <input type="email" id="authEmail" placeholder="Adresse e-mail">
+    <input type="password" id="authPassword" placeholder="Mot de passe">
+    <div class="modal-error" id="authError"></div>
+    <button class="modal-btn" id="authSubmit">Se connecter</button>
+  </div>
+</div>
+
+<!-- ===== Modal Premium ===== -->
+<div class="overlay" id="premiumOverlay">
+  <div class="modal">
+    <button class="modal-close" id="premiumClose">✕</button>
+    <h2>Passer Premium</h2>
+    <p class="sub">Pronostics illimités, tous les jours.</p>
+    <div class="premium-price">1500 <span>FCFA / mois</span></div>
+    <div class="premium-steps">
+      1. Envoie <b>1500 FCFA</b> via Mobile Money au <b>64 84 54 66</b><br>
+      2. Clique sur le bouton ci-dessous<br>
+      3. On valide ton compte dès réception (WhatsApp)
+    </div>
+    <button class="modal-btn" id="premiumSubmit">✅ J'ai envoyé le paiement</button>
+    <button class="modal-btn secondary" id="premiumCancel">Plus tard</button>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// CONFIG
+// ============================================================
+const FOOTBALL_DATA_TOKEN = "f1f77e9ed6904466a7f7a4f2fe3fd1a5";
+const ODDS_API_KEY = "a3cc0acb1fa923dc51285d14b314e935";
+const FREE_DAILY_LIMIT = 10;
+const PREMIUM_PRICE = 1500;
+const WHATSAPP_NUMBER = "22664845466"; // +226 64 84 54 66
+
+const firebaseConfig = {
+  apiKey: "AIzaSyA_PIDpUethgJieFSsghdQxEofXSaURfSM",
+  authDomain: "pronobase.firebaseapp.com",
+  databaseURL: "https://pronobase-default-rtdb.firebaseio.com",
+  projectId: "pronobase",
+  storageBucket: "pronobase.firebasestorage.app",
+  messagingSenderId: "412419668278",
+  appId: "1:412419668278:web:7f979e491f970fc9511b97"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.database();
+
+const COMPETITIONS = [
+  { code: "WC",  name: "Coupe du Monde",     oddsKey: "soccer_fifa_world_cup" },
+  { code: "CL",  name: "Champions League",   oddsKey: "soccer_uefa_champs_league" },
+  { code: "EC",  name: "Euro",               oddsKey: "soccer_uefa_european_championship" },
+  { code: "PL",  name: "Premier League",     oddsKey: "soccer_epl" },
+  { code: "PD",  name: "La Liga",            oddsKey: "soccer_spain_la_liga" },
+  { code: "SA",  name: "Serie A",            oddsKey: "soccer_italy_serie_a" },
+  { code: "BL1", name: "Bundesliga",         oddsKey: "soccer_germany_bundesliga" },
+  { code: "FL1", name: "Ligue 1",            oddsKey: "soccer_france_ligue_one" },
+  { code: "DED", name: "Eredivisie",         oddsKey: "soccer_netherlands_eredivisie" },
+  { code: "PPL", name: "Primeira Liga",      oddsKey: "soccer_portugal_primeira_liga" },
+  { code: "ELC", name: "Championship (EN)",  oddsKey: "soccer_england_efl_champ" },
+  { code: "CLI", name: "Copa Libertadores",  oddsKey: "soccer_conmebol_copa_libertadores" },
+];
+
+const CACHE_TTL_MATCHES = 3 * 60 * 1000;
+const CACHE_TTL_ODDS = 30 * 60 * 1000;
+
+let activeComp = COMPETITIONS[0].code;
+let currentUserData = null; // { isPremium, email, uid }
+let pendingRevealCallback = null;
+
+function cacheGet(key, ttl){
+  try{
+    const raw = localStorage.getItem(key);
+    if(!raw) return null;
+    const { t, data } = JSON.parse(raw);
+    if(Date.now() - t > ttl) return null;
+    return data;
+  }catch(e){ return null; }
+}
+function cacheSet(key, data){
+  try{ localStorage.setItem(key, JSON.stringify({ t: Date.now(), data })); }catch(e){}
+}
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+
+// ============================================================
+// AUTH
+// ============================================================
+const authOverlay = document.getElementById("authOverlay");
+const authEmail = document.getElementById("authEmail");
+const authPassword = document.getElementById("authPassword");
+const authError = document.getElementById("authError");
+const authSubmit = document.getElementById("authSubmit");
+const tabLogin = document.getElementById("tabLogin");
+const tabSignup = document.getElementById("tabSignup");
+let authMode = "login";
+
+function openAuthModal(){ authError.textContent=""; authOverlay.classList.add("open"); }
+function closeAuthModal(){ authOverlay.classList.remove("open"); pendingRevealCallback = null; }
+document.getElementById("authClose").onclick = closeAuthModal;
+
+tabLogin.onclick = () => { authMode="login"; tabLogin.classList.add("active"); tabSignup.classList.remove("active"); authSubmit.textContent="Se connecter"; authError.textContent=""; };
+tabSignup.onclick = () => { authMode="signup"; tabSignup.classList.add("active"); tabLogin.classList.remove("active"); authSubmit.textContent="Créer mon compte"; authError.textContent=""; };
+
+authSubmit.onclick = async () => {
+  const email = authEmail.value.trim();
+  const pass = authPassword.value;
+  authError.textContent = "";
+  if(!email || !pass){ authError.textContent = "Remplis les deux champs."; return; }
+  try{
+    if(authMode === "signup"){
+      const cred = await auth.createUserWithEmailAndPassword(email, pass);
+      await db.ref("users/" + cred.user.uid).set({ email, createdAt: Date.now(), isPremium: false });
+    } else {
+      await auth.signInWithEmailAndPassword(email, pass);
+    }
+    closeAuthModal();
+    if(pendingRevealCallback){ const cb = pendingRevealCallback; pendingRevealCallback = null; cb(); }
+  }catch(e){
+    authError.textContent = translateAuthError(e.code);
+  }
+};
+
+function translateAuthError(code){
+  const map = {
+    "auth/email-already-in-use": "Cet e-mail est déjà utilisé.",
+    "auth/invalid-email": "E-mail invalide.",
+    "auth/weak-password": "Mot de passe trop court (6 caractères min).",
+    "auth/user-not-found": "Compte introuvable.",
+    "auth/wrong-password": "Mot de passe incorrect.",
+    "auth/invalid-credential": "E-mail ou mot de passe incorrect.",
+  };
+  return map[code] || "Erreur : " + code;
+}
+
+async function ensureUserRecord(user){
+  const ref = db.ref("users/" + user.uid);
+  const snap = await ref.once("value");
+  if(!snap.exists()){
+    await ref.set({ email: user.email, createdAt: Date.now(), isPremium: false });
+  }
+}
+
+function renderUserBar(){
+  const bar = document.getElementById("userbar");
+  const user = auth.currentUser;
+  if(!user){
+    bar.innerHTML = `<button class="link-btn gold" id="loginBtn">Se connecter</button>`;
+    document.getElementById("loginBtn").onclick = openAuthModal;
+    return;
+  }
+  const isPremium = currentUserData?.isPremium;
+  bar.innerHTML = `
+    <span class="pill-plan ${isPremium ? 'premium' : ''}">${isPremium ? '⭐ Premium' : 'Plan gratuit'}</span>
+    <span class="pill-plan" id="quotaPill">…</span>
+    ${isPremium ? '' : '<button class="link-btn gold" id="upgradeBtn">Passer Premium</button>'}
+    <button class="link-btn" id="logoutBtn">Déconnexion</button>
+  `;
+  if(!isPremium) document.getElementById("upgradeBtn").onclick = openPremiumModal;
+  document.getElementById("logoutBtn").onclick = () => auth.signOut();
+  refreshQuotaPill();
+}
+
+async function refreshQuotaPill(){
+  const pill = document.getElementById("quotaPill");
+  if(!pill) return;
+  const user = auth.currentUser;
+  if(!user || currentUserData?.isPremium){ if(pill) pill.style.display="none"; return; }
+  const snap = await db.ref(`usage/${user.uid}/${todayStr()}`).once("value");
+  const used = Object.keys(snap.val() || {}).length;
+  if(pill) pill.textContent = `${Math.max(0, FREE_DAILY_LIMIT - used)}/${FREE_DAILY_LIMIT} essais restants`;
+}
+
+auth.onAuthStateChanged(async (user) => {
+  if(user){
+    await ensureUserRecord(user);
+    const snap = await db.ref("users/" + user.uid).once("value");
+    currentUserData = snap.val() || {};
+    currentUserData.uid = user.uid;
+  } else {
+    currentUserData = null;
+  }
+  renderUserBar();
+});
+
+// ============================================================
+// PREMIUM
+// ============================================================
+const premiumOverlay = document.getElementById("premiumOverlay");
+function openPremiumModal(){ premiumOverlay.classList.add("open"); }
+function closePremiumModal(){ premiumOverlay.classList.remove("open"); }
+document.getElementById("premiumClose").onclick = closePremiumModal;
+document.getElementById("premiumCancel").onclick = closePremiumModal;
+
+document.getElementById("premiumSubmit").onclick = async () => {
+  const user = auth.currentUser;
+  if(!user) return;
+  const reqRef = db.ref("paymentRequests").push();
+  await reqRef.set({
+    uid: user.uid,
+    email: user.email,
+    amount: PREMIUM_PRICE,
+    status: "pending",
+    createdAt: Date.now()
+  });
+  const msg = encodeURIComponent(
+    `Bonjour, je viens d'envoyer ${PREMIUM_PRICE} FCFA pour Premium PronoStade.\nMon e-mail : ${user.email}\nRéférence : ${reqRef.key}`
+  );
+  window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${msg}`, "_blank");
+  closePremiumModal();
+};
+
+// ============================================================
+// QUOTA / RÉVÉLATION D'UN PRONOSTIC
+// ============================================================
+async function tryRevealMatch(matchId){
+  const user = auth.currentUser;
+  if(!user){
+    pendingRevealCallback = null; // consommé au clic suivant, pas de replay auto
+    openAuthModal();
+    return false;
+  }
+  if(currentUserData?.isPremium) return true;
+
+  const today = todayStr();
+  const usageRef = db.ref(`usage/${user.uid}/${today}`);
+  const snap = await usageRef.once("value");
+  const usage = snap.val() || {};
+  if(usage[matchId]) return true; // déjà consulté aujourd'hui, gratuit
+
+  const count = Object.keys(usage).length;
+  if(count >= FREE_DAILY_LIMIT){
+    openPremiumModal();
+    return false;
+  }
+  await usageRef.child(matchId).set(true);
+  refreshQuotaPill();
+  return true;
+}
+
+// ============================================================
+// FETCH MATCHES / ODDS
+// ============================================================
+function renderTabs(){
+  const tabsEl = document.getElementById("tabs");
+  tabsEl.innerHTML = "";
+  COMPETITIONS.forEach(c => {
+    const el = document.createElement("div");
+    el.className = "tab" + (c.code === activeComp ? " active" : "");
+    el.textContent = c.name;
+    el.onclick = () => { activeComp = c.code; renderTabs(); loadMatches(); };
+    tabsEl.appendChild(el);
+  });
+}
+
+async function fetchMatches(compCode){
+  const cacheKey = "matches_" + compCode;
+  const cached = cacheGet(cacheKey, CACHE_TTL_MATCHES);
+  if(cached) return cached;
+
+  const today = new Date();
+  const from = new Date(today); from.setDate(from.getDate() - 1);
+  const to = new Date(today); to.setDate(to.getDate() + 10);
+  const fmt = d => d.toISOString().slice(0,10);
+
+  const url = `https://api.football-data.org/v4/competitions/${compCode}/matches?dateFrom=${fmt(from)}&dateTo=${fmt(to)}`;
+  const res = await fetch(url, { headers: { "X-Auth-Token": FOOTBALL_DATA_TOKEN } });
+  if(!res.ok) throw new Error("football-data.org: " + res.status);
+  const data = await res.json();
+  cacheSet(cacheKey, data);
+  return data;
+}
+
+async function fetchOdds(oddsKey){
+  const cacheKey = "odds_" + oddsKey;
+  const cached = cacheGet(cacheKey, CACHE_TTL_ODDS);
+  if(cached) return cached;
+  const url = `https://api.the-odds-api.com/v4/sports/${oddsKey}/odds?apiKey=${ODDS_API_KEY}&regions=eu&markets=h2h&oddsFormat=decimal`;
+  const res = await fetch(url);
+  if(!res.ok) return [];
+  const data = await res.json();
+  cacheSet(cacheKey, data);
+  return data;
+}
+
+function normalize(str){
+  return (str||"").toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .replace(/(fc|cf|afc|club|de|the)/g,"")
+    .replace(/[^a-z0-9]/g,"");
+}
+function findOddsForMatch(oddsList, homeName, awayName){
+  const h = normalize(homeName), a = normalize(awayName);
+  return oddsList.find(o => {
+    const oh = normalize(o.home_team), oa = normalize(o.away_team);
+    return (oh.includes(h.slice(0,5)) || h.includes(oh.slice(0,5))) &&
+           (oa.includes(a.slice(0,5)) || a.includes(oa.slice(0,5)));
+  });
+}
+
+// ---------- Moteur de pronostic ----------
+function factorial(n){ return n <= 1 ? 1 : n * factorial(n-1); }
+function poissonPmf(k, lambda){ return Math.pow(lambda, k) * Math.exp(-lambda) / factorial(k); }
+function impliedProbs(oh, od, oa){
+  const raw = [1/oh, 1/od, 1/oa];
+  const sum = raw[0]+raw[1]+raw[2];
+  return raw.map(r => r/sum);
+}
+function predictScoreline(probHome, probDraw, probAway){
+  const AVG_GOALS = 2.6;
+  let sh = probHome + 0.5*probDraw, sa = probAway + 0.5*probDraw;
+  const t = sh+sa; sh/=t; sa/=t;
+  const xgHome = AVG_GOALS*sh*1.08, xgAway = AVG_GOALS*sa*0.94;
+  let best = { i:0, j:0, p:0 };
+  for(let i=0;i<=6;i++) for(let j=0;j<=6;j++){
+    const p = poissonPmf(i,xgHome)*poissonPmf(j,xgAway);
+    if(p>best.p) best = { i, j, p };
+  }
+  return { home: best.i, away: best.j, confidence: Math.round(best.p*100) };
+}
+
+function statusLabel(m){
+  if(["IN_PLAY","PAUSED","LIVE"].includes(m.status)) return "live";
+  if(m.status === "FINISHED") return "finished";
+  return "scheduled";
+}
+function teamInitials(name){ return (name||"?").split(" ").map(w=>w[0]).slice(0,2).join("").toUpperCase(); }
+
+async function renderMatchCard(m, oddsList){
+  const st = statusLabel(m);
+  const home = m.homeTeam?.name || m.homeTeam?.shortName || "?";
+  const away = m.awayTeam?.name || m.awayTeam?.shortName || "?";
+  const kickoff = new Date(m.utcDate);
+  const timeStr = kickoff.toLocaleString("fr-FR", { weekday:'short', day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+
+  const card = document.createElement("div");
+  card.className = "match-card";
+
+  const metaHtml = st === "live"
+    ? `<span class="live-pill">${m.minute ? m.minute+"'" : "EN DIRECT"}</span><span>${m.competition?.name||""}</span>`
+    : `<span>${timeStr}</span><span>${m.competition?.name||""}</span>`;
+
+  const scoreHtml = (st === "scheduled")
+    ? `<div class="score scheduled">à venir</div>`
+    : `<div class="score">${m.score?.fullTime?.home ?? m.score?.halfTime?.home ?? 0}<span class="sep">:</span>${m.score?.fullTime?.away ?? m.score?.halfTime?.away ?? 0}</div>`;
+
+  let eventsHtml = "";
+  const goals = m.goals || [], bookings = m.bookings || [];
+  if(goals.length || bookings.length){
+    eventsHtml = `<div class="events">`;
+    goals.forEach(g => eventsHtml += `<span>⚽ ${g.minute}' ${g.scorer?.name||""}</span>`);
+    bookings.forEach(b => eventsHtml += `<span>🟨 ${b.minute}' ${b.player?.name||""}</span>`);
+    eventsHtml += `</div>`;
+  }
+
+  card.innerHTML = `
+    <div class="match-meta">${metaHtml}</div>
+    <div class="teams-row">
+      <div class="team"><div class="crest">${teamInitials(home)}</div><div class="team-name">${home}</div></div>
+      ${scoreHtml}
+      <div class="team"><div class="crest">${teamInitials(away)}</div><div class="team-name">${away}</div></div>
+    </div>
+    ${eventsHtml}
+    <hr class="divider">
+    <div class="prono-line" data-match="${m.id}">
+      <span><span class="label">Pronostic</span></span>
+      <span class="val" id="pv-${m.id}">Voir</span>
+      <span class="chev">▾</span>
+    </div>
+    <div class="prono-detail" id="pd-${m.id}"></div>
+  `;
+
+  const lineEl = card.querySelector(".prono-line");
+  const valEl = card.querySelector(`#pv-${m.id}`);
+  const detailEl = card.querySelector(`#pd-${m.id}`);
+  let computed = false;
+
+  function computeAndFill(){
+    const matchOdds = findOddsForMatch(oddsList, home, away);
+    if(!matchOdds || !matchOdds.bookmakers?.length){
+      valEl.textContent = "pas de cote dispo";
+      return;
+    }
+    const market = matchOdds.bookmakers[0].markets.find(mk => mk.key === "h2h");
+    const outcomes = market?.outcomes || [];
+    const oh = outcomes.find(o => normalize(o.name) === normalize(home))?.price;
+    const oa = outcomes.find(o => normalize(o.name) === normalize(away))?.price;
+    const od = outcomes.find(o => normalize(o.name) === "draw")?.price;
+    if(oh && oa && od){
+      const [ph, pd, pa] = impliedProbs(oh, od, oa);
+      const pred = predictScoreline(ph, pd, pa);
+      valEl.textContent = `${pred.home} - ${pred.away}`;
+      detailEl.innerHTML = `
+        <div class="prob-row"><span>${home}</span><span>${Math.round(ph*100)}%</span></div>
+        <div class="prob-bar"><div class="prob-fill" style="width:${Math.round(ph*100)}%"></div></div>
+        <div class="prob-row"><span>Nul</span><span>${Math.round(pd*100)}%</span></div>
+        <div class="prob-bar"><div class="prob-fill" style="width:${Math.round(pd*100)}%"></div></div>
+        <div class="prob-row"><span>${away}</span><span>${Math.round(pa*100)}%</span></div>
+        <div class="prob-bar"><div class="prob-fill" style="width:${Math.round(pa*100)}%"></div></div>
+        <div class="odds-src">Score le plus probable (modèle Poisson à partir des cotes) — confiance ${pred.confidence}%</div>
+      `;
+    } else {
+      valEl.textContent = "pas de cote dispo";
+    }
+  }
+
+  lineEl.onclick = async () => {
+    if(!detailEl.classList.contains("open")){
+      const doOpen = async () => {
+        if(!computed){ computeAndFill(); computed = true; }
+        lineEl.classList.add("open");
+        detailEl.classList.add("open");
+      };
+      const allowed = await tryRevealMatch(String(m.id));
+      if(!allowed){
+        if(!auth.currentUser){ pendingRevealCallback = doOpen; }
+        return;
+      }
+      await doOpen();
+    } else {
+      lineEl.classList.remove("open");
+      detailEl.classList.remove("open");
+    }
+  };
+
+  return card;
+}
+
+async function loadMatches(){
+  const contentEl = document.getElementById("content");
+  const statusEl = document.getElementById("statusNote");
+  contentEl.innerHTML = `<div class="loading">Chargement des matchs…</div>`;
+
+  const comp = COMPETITIONS.find(c => c.code === activeComp);
+  try{
+    const data = await fetchMatches(comp.code);
+    const matches = (data.matches || []).sort((a,b) => new Date(a.utcDate) - new Date(b.utcDate));
+
+    if(!matches.length){
+      contentEl.innerHTML = `<div class="empty">Aucun match trouvé pour ${comp.name} dans les 10 prochains jours.</div>`;
+      statusEl.textContent = comp.name + " — 0 match";
+      return;
+    }
+    statusEl.textContent = `${comp.name} — ${matches.length} match(s)`;
+
+    let oddsList = [];
+    try{ oddsList = await fetchOdds(comp.oddsKey); }catch(e){}
+
+    contentEl.innerHTML = "";
+    for(const m of matches){
+      const card = await renderMatchCard(m, oddsList);
+      contentEl.appendChild(card);
+    }
+  }catch(err){
+    contentEl.innerHTML = `<div class="empty">Erreur de chargement (${err.message}).<br>Vérifie ta connexion ou réessaie dans une minute (limite football-data.org : 10 requêtes/min).</div>`;
+    statusEl.textContent = "Erreur";
+  }
+}
+
+document.getElementById("refreshBtn").onclick = () => {
+  localStorage.removeItem("matches_" + activeComp);
+  loadMatches();
+};
+
+renderTabs();
+loadMatches();
+</script>
+</body>
+</html>
