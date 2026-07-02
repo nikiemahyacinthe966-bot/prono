@@ -280,9 +280,16 @@ const firebaseConfig = {
   messagingSenderId: "412419668278",
   appId: "1:412419668278:web:7f979e491f970fc9511b97"
 };
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.database();
+let auth = null, db = null, firebaseReady = false;
+try{
+  firebase.initializeApp(firebaseConfig);
+  auth = firebase.auth();
+  db = firebase.database();
+  firebaseReady = true;
+}catch(e){
+  console.error("Firebase indisponible :", e);
+  firebaseReady = false;
+}
 
 const COMPETITIONS = [
   { code: "WC",  name: "Coupe du Monde",     oddsKey: "soccer_fifa_world_cup" },
@@ -332,7 +339,10 @@ const tabLogin = document.getElementById("tabLogin");
 const tabSignup = document.getElementById("tabSignup");
 let authMode = "login";
 
-function openAuthModal(){ authError.textContent=""; authOverlay.classList.add("open"); }
+function openAuthModal(){
+  authError.textContent = firebaseReady ? "" : "Connexion indisponible pour le moment, réessaie plus tard.";
+  authOverlay.classList.add("open");
+}
 function closeAuthModal(){ authOverlay.classList.remove("open"); pendingRevealCallback = null; }
 document.getElementById("authClose").onclick = closeAuthModal;
 
@@ -340,6 +350,7 @@ tabLogin.onclick = () => { authMode="login"; tabLogin.classList.add("active"); t
 tabSignup.onclick = () => { authMode="signup"; tabSignup.classList.add("active"); tabLogin.classList.remove("active"); authSubmit.textContent="Créer mon compte"; authError.textContent=""; };
 
 authSubmit.onclick = async () => {
+  if(!firebaseReady){ authError.textContent = "Connexion indisponible pour le moment, réessaie plus tard."; return; }
   const email = authEmail.value.trim();
   const pass = authPassword.value;
   authError.textContent = "";
@@ -380,6 +391,10 @@ async function ensureUserRecord(user){
 
 function renderUserBar(){
   const bar = document.getElementById("userbar");
+  if(!firebaseReady){
+    bar.innerHTML = `<span class="pill-plan">Comptes indisponibles pour le moment</span>`;
+    return;
+  }
   const user = auth.currentUser;
   if(!user){
     bar.innerHTML = `<button class="link-btn gold" id="loginBtn">Se connecter</button>`;
@@ -408,17 +423,21 @@ async function refreshQuotaPill(){
   if(pill) pill.textContent = `${Math.max(0, FREE_DAILY_LIMIT - used)}/${FREE_DAILY_LIMIT} essais restants`;
 }
 
-auth.onAuthStateChanged(async (user) => {
-  if(user){
-    await ensureUserRecord(user);
-    const snap = await db.ref("users/" + user.uid).once("value");
-    currentUserData = snap.val() || {};
-    currentUserData.uid = user.uid;
-  } else {
-    currentUserData = null;
-  }
+if(firebaseReady){
+  auth.onAuthStateChanged(async (user) => {
+    if(user){
+      await ensureUserRecord(user);
+      const snap = await db.ref("users/" + user.uid).once("value");
+      currentUserData = snap.val() || {};
+      currentUserData.uid = user.uid;
+    } else {
+      currentUserData = null;
+    }
+    renderUserBar();
+  });
+} else {
   renderUserBar();
-});
+}
 
 // ============================================================
 // PREMIUM
@@ -430,6 +449,7 @@ document.getElementById("premiumClose").onclick = closePremiumModal;
 document.getElementById("premiumCancel").onclick = closePremiumModal;
 
 document.getElementById("premiumSubmit").onclick = async () => {
+  if(!firebaseReady) return;
   const user = auth.currentUser;
   if(!user) return;
   const reqRef = db.ref("paymentRequests").push();
@@ -451,6 +471,7 @@ document.getElementById("premiumSubmit").onclick = async () => {
 // QUOTA / RÉVÉLATION D'UN PRONOSTIC
 // ============================================================
 async function tryRevealMatch(matchId){
+  if(!firebaseReady){ openAuthModal(); return false; }
   const user = auth.currentUser;
   if(!user){
     pendingRevealCallback = null; // consommé au clic suivant, pas de replay auto
@@ -650,7 +671,7 @@ async function renderMatchCard(m, oddsList){
       };
       const allowed = await tryRevealMatch(String(m.id));
       if(!allowed){
-        if(!auth.currentUser){ pendingRevealCallback = doOpen; }
+        if(firebaseReady && !auth.currentUser){ pendingRevealCallback = doOpen; }
         return;
       }
       await doOpen();
